@@ -1,0 +1,174 @@
+"""
+Supabase client — alert persistence, audit log, and staff auth.
+
+Credentials are read from Streamlit secrets (deployed apps) or environment
+variables (.env for local dev). Falls back gracefully to in-memory-only mode
+if Supabase is not configured, so the app still runs for demos without a
+live database.
+"""
+from __future__ import annotations
+
+import os
+from typing import Optional
+
+import streamlit as st
+
+from core.simulator import ZONE_MAP
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:  # python-dotenv is optional
+    pass
+
+try:
+    from supabase import create_client, Client
+except ImportError:
+    Client = None  # type: ignore
+
+
+def _get_env(name: str) -> str:
+    """Read a setting from Streamlit secrets first, then the process environment.
+
+    Community Cloud injects secrets into st.secrets, not into os.environ, so
+    both sources are checked. Read on demand (not at import time) so newly
+    added secrets take effect without restarting the process.
+    """
+    try:
+        value = st.secrets.get(name, "")
+    except Exception:
+        value = ""
+    return str(value or os.environ.get(name, ""))
+
+
+_client: Optional[Client] = None
+_client_url: str = ""
+
+
+def _credentials() -> tuple[str, str]:
+    return _get_env("SUPABASE_URL"), _get_env("SUPABASE_ANON_KEY")
+
+
+def get_client() -> Optional[Client]:
+    global _client, _client_url
+    url, anon = _credentials()
+    if not (url and anon and Client is not None):
+        return None
+    if _client is None or _client_url != url:
+        _client = create_client(url, anon)
+        _client_url = url
+    return _client
+
+
+def is_available() -> bool:
+    url, anon = _credentials()
+    return bool(url and anon and Client is not None)
+
+
+# ── Staff auth ────────────────────────────────────────────────────────────────
+
+def verify_staff_login(username: str, password: str) -> Optional[dict]:
+    """Check credentials via the verify_staff_login() SQL function.
+
+    Hashing and comparison happen inside Postgres (bcrypt via pgcrypto), so
+    password hashes never reach the client and the staff table denies direct
+    reads. Returns the staff record, or None when credentials do not match.
+    """
+    client = get_client()
+    if not client:
+        return None
+    try:
+        resp = client.rpc(
+            "verify_staff_login",
+            {"p_username": username, "p_password": password},
+        ).execute()
+    except Exception:
+        return None
+    rows = resp.data or []
+    if not rows:
+        return None
+    return {
+        "username": rows[0]["username"],
+        "display_name": rows[0].get("display_name") or rows[0]["username"],
+        "role": rows[0].get("role", "operator"),
+    }
+
+
+# ── Alert persistence ─────────────────────────────────────────────────────────
+
+def save_alert(alert) -> bool:
+    """Upsert an alert record to the database. Returns True on success."""
+    client = get_client()
+    if not client:
+        return False
+    try:
+        spec = ZONE_MAP.get(alert.zone_id)
+        row = {
+            "alert_id": alert.alert_id,
+            "zone_id": alert.zone_id,
+            "zone_name": spec.name if spec else None,
+            "level": alert.level,
+            "reason": alert.reason,
+            "readings": alert.readings,
+            "triggered_at": alert.triggered_at.isoformat(),
+            "acknowledged": alert.acknowledged,
+            "acknowledged_by": alert.acknowledged_by,
+            "acknowledged_at": alert.acknowledged_at.isoformat() if alert.acknowledged_at else None,
+            "cleared": alert.cleared,
+            "cleared_at": alert.cleared_at.isoformat() if alert.cleared_at else None,
+        }
+        client.table("alerts").upsert(row, on_conflict="alert_id").execute()
+        return True
+    except Exception:
+        return False
+
+
+def fetch_alert_history(limit: int = 100) -> list[dict]:
+    """Fetch recent alerts from the database (newest first)."""
+    client = get_client()
+    if not client:
+        return []
+    try:
+        resp = client.table("alerts") \
+            .select("*") \
+            .order("triggered_at", desc=True) \
+            .limit(limit).execute()
+        return resp.data or []
+    except Exception:
+        return []
+
+
+# ── Audit log ─────────────────────────────────────────────────────────────────
+
+def log_action(action: str, username: str = "system", zone_id: str = None,
+               alert_id: str = None, details: dict = None) -> bool:
+    """Write an entry to the audit log."""
+    client = get_client()
+    if not client:
+        return False
+    try:
+        client.table("audit_log").insert({
+            "action": action,
+            "username": username,
+            "zone_id": zone_id,
+            "alert_id": alert_id,
+            "details": details,
+        }).execute()
+        return True
+    except Exception:
+        return False
+
+
+def fetch_audit_log(limit: int = 50) -> list[dict]:
+    """Fetch recent audit log entries."""
+    client = get_client()
+    if not client:
+        return []
+    try:
+        resp = client.table("audit_log") \
+            .select("*") \
+            .order("created_at", desc=True) \
+            .limit(limit).execute()
+        return resp.data or []
+    except Exception:
+        return []
