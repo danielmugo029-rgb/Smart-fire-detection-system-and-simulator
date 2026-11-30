@@ -91,7 +91,19 @@ def render_dashboard():
         with col_ack1:
             if unacked:
                 opts = {f"{a.zone_id} — {a.level.upper()}": a for a in unacked}
-                sel = st.selectbox("Acknowledge alert", list(opts.keys()))
+                focus_id = st.session_state.pop("dashboard_alert_id", None)
+                if focus_id:
+                    focused_option = next(
+                        (label for label, alert in opts.items() if alert.alert_id == focus_id),
+                        None,
+                    )
+                    if focused_option:
+                        st.session_state["ack_alarm_select"] = focused_option
+                sel = st.selectbox(
+                    "Acknowledge alert",
+                    list(opts.keys()),
+                    key="ack_alarm_select",
+                )
                 if st.button("Acknowledge & Silence Alarm", icon=":material/task_alt:",
                              key="ack_alarm"):
                     target = opts[sel]

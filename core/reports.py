@@ -6,6 +6,7 @@ Uses fpdf2.
 from __future__ import annotations
 
 import io
+import textwrap
 import unicodedata
 from datetime import datetime
 
@@ -14,15 +15,12 @@ from fpdf import FPDF
 from core.simulator import ZONES, ZONE_MAP, AlertRecord
 
 
-DARK = (11, 15, 20)
-LIGHT = (230, 237, 243)
-DIM = (139, 148, 158)
+BLACK = (20, 24, 30)
+INK = (45, 52, 60)
+HEADER_FILL = (235, 239, 244)
 GREEN = (46, 160, 67)
 AMBER = (210, 153, 34)
 RED = (248, 81, 73)
-BLUE = (56, 139, 253)
-BORDER = (36, 48, 65)
-
 _PDF_TRANSLATION = str.maketrans({
     "≥": ">=",
     "≤": "<=",
@@ -47,25 +45,25 @@ def _pdf_text(value) -> str:
 
 class ReportPDF(FPDF):
     def header(self):
-        self.set_fill_color(*DARK)
+        self.set_fill_color(*HEADER_FILL)
         self.rect(0, 0, 210, 30, "F")
-        self.set_text_color(*RED)
+        self.set_text_color(*BLACK)
         self.set_font("Helvetica", "B", 16)
         self.cell(0, 12, "FIRE SAFETY INCIDENT REPORT", ln=True, align="C")
-        self.set_text_color(*DIM)
+        self.set_text_color(*INK)
         self.set_font("Helvetica", "", 9)
         self.cell(0, 6, "Greenwood Secondary School - Main Academic Block", ln=True, align="C")
         self.ln(8)
 
     def footer(self):
         self.set_y(-15)
-        self.set_text_color(*DIM)
+        self.set_text_color(*INK)
         self.set_font("Helvetica", "", 8)
         self.cell(0, 10, f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - Page {self.page_no()}", align="C")
 
 
 def _level_color(level: str):
-    return {"critical": RED, "warning": AMBER, "fault": RED, "normal": GREEN}.get(level, DIM)
+    return {"critical": RED, "warning": AMBER, "fault": RED, "normal": GREEN}.get(level, BLACK)
 
 
 def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
@@ -74,16 +72,16 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
     pdf = ReportPDF()
     pdf.set_auto_page_break(auto=True, margin=20)
     pdf.add_page()
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
 
     # ── Summary ──────────────────────────────────────────────────────────────
     pdf.set_font("Helvetica", "B", 12)
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
     pdf.cell(0, 8, "1. Incident Summary", ln=True)
     pdf.ln(2)
 
     pdf.set_font("Helvetica", "", 10)
-    pdf.set_text_color(*DIM)
+    pdf.set_text_color(*INK)
     total = len(alerts)
     critical = sum(1 for a in alerts if a.level == "critical")
     warning = sum(1 for a in alerts if a.level == "warning")
@@ -91,17 +89,17 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
     acked = sum(1 for a in alerts if a.acknowledged)
     sys_status = _pdf_text(snapshot.get("system_status", "-") if snapshot else "-")
 
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
     pdf.cell(60, 7, "Total alerts:", border=0)
     pdf.cell(0, 7, str(total), ln=True)
     pdf.cell(60, 7, "Critical:", border=0)
-    pdf.set_text_color(*RED)
+    pdf.set_text_color(*BLACK)
     pdf.cell(0, 7, str(critical), ln=True)
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
     pdf.cell(60, 7, "Warnings:", border=0)
-    pdf.set_text_color(*AMBER)
+    pdf.set_text_color(*BLACK)
     pdf.cell(0, 7, str(warning), ln=True)
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
     pdf.cell(60, 7, "Sensor faults:", border=0)
     pdf.cell(0, 7, str(fault), ln=True)
     pdf.cell(60, 7, "Acknowledged:", border=0)
@@ -113,13 +111,13 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
 
     # ── Alert timeline ───────────────────────────────────────────────────────
     pdf.set_font("Helvetica", "B", 12)
-    pdf.set_text_color(*LIGHT)
+    pdf.set_text_color(*BLACK)
     pdf.cell(0, 8, "2. Alert Timeline", ln=True)
     pdf.ln(2)
 
     pdf.set_font("Helvetica", "B", 8)
-    pdf.set_fill_color(*BORDER)
-    pdf.set_text_color(*LIGHT)
+    pdf.set_fill_color(*HEADER_FILL)
+    pdf.set_text_color(*BLACK)
     pdf.cell(35, 7, "Triggered", 1, 0, "C", True)
     pdf.cell(20, 7, "Zone", 1, 0, "C", True)
     pdf.cell(22, 7, "Level", 1, 0, "C", True)
@@ -128,31 +126,36 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
 
     pdf.set_font("Helvetica", "", 8)
     for a in sorted(alerts, key=lambda x: x.triggered_at):
-        pdf.set_text_color(*LIGHT)
-        pdf.cell(35, 6, a.triggered_at.strftime("%Y-%m-%d %H:%M"), 1)
-        pdf.cell(20, 6, a.zone_id, 1)
+        reason = _pdf_text(a.reason)
+        wrapped_reason = textwrap.wrap(reason, width=43, break_long_words=True) or ["-"]
+        row_height = max(7, 4 * len(wrapped_reason) + 2)
+        pdf.set_text_color(*BLACK)
+        pdf.cell(35, row_height, a.triggered_at.strftime("%Y-%m-%d %H:%M"), 1, 0, "C")
+        pdf.cell(20, row_height, a.zone_id, 1, 0, "C")
         r, g, b = _level_color(a.level)
         pdf.set_fill_color(r, g, b)
-        pdf.set_text_color(11, 15, 20)
-        pdf.cell(22, 6, a.level.upper(), 1, 0, "C", True)
-        pdf.set_text_color(*LIGHT)
-        reason = _pdf_text(a.reason)
-        reason = reason[:75] + "..." if len(reason) > 75 else reason
-        pdf.cell(75, 6, reason, 1)
-        pdf.cell(18, 6, "Yes" if a.acknowledged else "No", 1, 1, "C")
+        pdf.set_text_color(*BLACK)
+        pdf.cell(22, row_height, a.level.upper(), 1, 0, "C", True)
+        reason_x, row_y = pdf.get_x(), pdf.get_y()
+        pdf.rect(reason_x, row_y, 75, row_height)
+        pdf.set_xy(reason_x + 1.5, row_y + 1)
+        pdf.set_text_color(*BLACK)
+        pdf.multi_cell(72, 4, "\n".join(wrapped_reason), border=0)
+        pdf.set_xy(reason_x + 75, row_y)
+        pdf.cell(18, row_height, "Yes" if a.acknowledged else "No", 1, 1, "C")
 
     pdf.ln(6)
 
     # ── Zone status snapshot ─────────────────────────────────────────────────
     if snapshot and "zones" in snapshot:
         pdf.set_font("Helvetica", "B", 12)
-        pdf.set_text_color(*LIGHT)
+        pdf.set_text_color(*BLACK)
         pdf.cell(0, 8, "3. Zone Status at Report Time", ln=True)
         pdf.ln(2)
 
         pdf.set_font("Helvetica", "B", 8)
-        pdf.set_fill_color(*BORDER)
-        pdf.set_text_color(*LIGHT)
+        pdf.set_fill_color(*HEADER_FILL)
+        pdf.set_text_color(*BLACK)
         pdf.cell(20, 7, "Zone", 1, 0, "C", True)
         pdf.cell(60, 7, "Name", 1, 0, "C", True)
         pdf.cell(22, 7, "Temp (C)", 1, 0, "C", True)
@@ -163,7 +166,7 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
         pdf.set_font("Helvetica", "", 8)
         for spec in ZONES:
             z = snapshot["zones"].get(spec.zone_id, {})
-            pdf.set_text_color(*LIGHT)
+            pdf.set_text_color(*BLACK)
             pdf.cell(20, 6, spec.zone_id, 1)
             pdf.cell(60, 6, _pdf_text(spec.name[:35]), 1)
             pdf.cell(22, 6, f"{z.get('temperature', 0):.1f}", 1, 0, "C")
@@ -171,7 +174,7 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
             pdf.cell(22, 6, f"{z.get('gas', 0):.1f}", 1, 0, "C")
             r, g, b = _level_color(z.get("status", "normal"))
             pdf.set_fill_color(r, g, b)
-            pdf.set_text_color(11, 15, 20)
+            pdf.set_text_color(*BLACK)
             pdf.cell(24, 6, _pdf_text(z.get("status", "-")).upper(), 1, 1, "C", True)
 
         pdf.ln(6)
@@ -179,13 +182,13 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
     # ── Audit log ────────────────────────────────────────────────────────────
     if audit_entries:
         pdf.set_font("Helvetica", "B", 12)
-        pdf.set_text_color(*LIGHT)
+        pdf.set_text_color(*BLACK)
         pdf.cell(0, 8, "4. Operator Action Log", ln=True)
         pdf.ln(2)
 
         pdf.set_font("Helvetica", "B", 8)
-        pdf.set_fill_color(*BORDER)
-        pdf.set_text_color(*LIGHT)
+        pdf.set_fill_color(*HEADER_FILL)
+        pdf.set_text_color(*BLACK)
         pdf.cell(40, 7, "Timestamp", 1, 0, "C", True)
         pdf.cell(30, 7, "User", 1, 0, "C", True)
         pdf.cell(35, 7, "Action", 1, 0, "C", True)
@@ -194,7 +197,7 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
 
         pdf.set_font("Helvetica", "", 8)
         for entry in audit_entries:
-            pdf.set_text_color(*LIGHT)
+            pdf.set_text_color(*BLACK)
             ts = entry.get("created_at", "-")
             if isinstance(ts, str):
                 ts = ts[:19].replace("T", " ")
@@ -202,7 +205,7 @@ def generate_incident_report(alerts: list[AlertRecord], snapshot: dict = None,
             pdf.cell(30, 6, _pdf_text(entry.get("username", "-")), 1)
             pdf.cell(35, 6, _pdf_text(entry.get("action", "-")), 1)
             pdf.cell(25, 6, _pdf_text(entry.get("zone_id") or "-"), 1)
-            details = _pdf_text(entry.get("details") or "-")[:35]
+            details = textwrap.shorten(_pdf_text(entry.get("details") or "-"), width=35)
             pdf.cell(40, 6, details, 1, 1)
 
     # ── Output ───────────────────────────────────────────────────────────────

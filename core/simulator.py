@@ -150,7 +150,16 @@ class DataSimulator:
         for zid, st in self.zone_states.items():
             spec = ZONE_MAP[zid]
             if st.fault:
-                continue  # frozen values during fault
+                fault_event_active = any(
+                    event.zone_id == zid
+                    and event.event_type == "sensor_fault"
+                    and event.elapsed < event.duration
+                    for event in self.events
+                )
+                if fault_event_active:
+                    continue  # frozen values during an injected fault
+                st.fault = False
+                st.sensor_stuck_since = None
             self._update_zone(st, spec, dt, school_hours)
 
         self._detect()
@@ -197,10 +206,10 @@ class DataSimulator:
                 st.flame = True
                 st.flame_confidence = min(98, 80 + ramp * 18)
             elif ev.event_type == "cooking_activity":
-                ramp = math.sin(progress * math.pi) * ev.intensity
-                st.temperature = approach(st.temperature, base_temp + 8 * ramp, 0.06)
-                st.smoke = approach(st.smoke, base_smoke + 20 * ramp, 0.06)
-                st.gas = approach(st.gas, base_gas + 25 * ramp, 0.06)
+                ramp = max(0.65, math.sin(progress * math.pi)) * ev.intensity
+                st.temperature = approach(st.temperature, base_temp + 14 * ramp, 0.06)
+                st.smoke = approach(st.smoke, base_smoke + 30 * ramp, 0.06)
+                st.gas = approach(st.gas, base_gas + 32 * ramp, 0.06)
             elif ev.event_type == "false_alarm_spike":
                 ramp = math.sin(progress * math.pi) * ev.intensity
                 st.smoke = approach(st.smoke, base_smoke + 30 * ramp, 0.12)
@@ -418,17 +427,50 @@ class DataSimulator:
             duration=duration,
         ))
 
+    def _start_scenario(self, zone_id: str, event_type: str, intensity: float,
+                        duration: float, initial_level: str):
+        """Start a scenario with representative readings so detection is immediate."""
+        self.inject_event(zone_id, event_type, intensity=intensity, duration=duration)
+        state = self.zone_states[zone_id]
+
+        if initial_level == "critical":
+            state.temperature = max(state.temperature, 58.0)
+            state.smoke = max(state.smoke, 62.0)
+            state.gas = max(state.gas, 46.0)
+            state.flame = True
+            state.flame_confidence = 94.0
+        elif initial_level == "warning":
+            state.smoke = max(state.smoke, 28.0)
+            state.gas = max(state.gas, 34.0)
+        elif initial_level == "fault":
+            state.fault = True
+            state.sensor_stuck_since = self._sim_clock
+
+        state.status = (
+            "fault" if state.fault
+            else "critical" if self._is_critical(state)
+            else "warning" if self._is_warning(state)
+            else "normal"
+        )
+        self._detect()
+
     def trigger_science_lab_fire(self):
-        self.inject_event("Z03", "slow_smolder", intensity=0.9, duration=420)
+        self._start_scenario("Z03", "slow_smolder", 0.9, 420, "critical")
 
     def trigger_kitchen_spike(self):
-        self.inject_event("Z08", "cooking_activity", intensity=0.7, duration=240)
+        self._start_scenario("Z08", "cooking_activity", 0.7, 240, "warning")
 
     def trigger_flash_fire(self, zone_id: str = "Z04"):
-        self.inject_event(zone_id, "flash_fire", intensity=1.0, duration=120)
+        self._start_scenario(zone_id, "flash_fire", 1.0, 120, "critical")
 
     def inject_sensor_fault(self, zone_id: str = "Z05"):
-        self.inject_event(zone_id, "sensor_fault", intensity=1.0, duration=300)
+        self._start_scenario(zone_id, "sensor_fault", 1.0, 300, "fault")
+
+    def trigger_electrical_smolder(self):
+        self._start_scenario("Z10", "slow_smolder", 0.8, 360, "critical")
+
+    def trigger_hall_flash_fire(self):
+        self._start_scenario("Z09", "flash_fire", 1.0, 120, "critical")
 
     def force_all_clear(self):
         self.events.clear()

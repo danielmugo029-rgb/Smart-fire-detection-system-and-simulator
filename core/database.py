@@ -73,16 +73,27 @@ def verify_staff_login(username: str, password: str) -> Optional[dict]:
     Hashing and comparison happen inside Postgres (bcrypt via pgcrypto), so
     password hashes never reach the client and the staff table denies direct
     reads. Returns the staff record, or None when credentials do not match.
+
+    A backend failure (unreachable project, wrong URL/key, rate limit, outage)
+    also yields None, so it is recorded in ``_auth_backend_error`` to keep it
+    distinguishable from a genuine credential mismatch in the UI/logs.
     """
+    st.session_state["_auth_backend_error"] = None
     client = get_client()
     if not client:
+        st.session_state["_auth_backend_error"] = (
+            "Supabase is not configured (missing SUPABASE_URL / SUPABASE_ANON_KEY)."
+        )
         return None
     try:
         resp = client.rpc(
             "verify_staff_login",
             {"p_username": username, "p_password": password},
         ).execute()
-    except Exception:
+    except Exception as exc:
+        message = f"{type(exc).__name__}: {exc}"
+        st.session_state["_auth_backend_error"] = message
+        print(f"[auth] verify_staff_login backend error: {message}", flush=True)
         return None
     rows = resp.data or []
     if not rows:

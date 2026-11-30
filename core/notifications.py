@@ -1,61 +1,45 @@
-"""Lightweight in-app notifications for critical alerts.
-
-Two surfaces, both driven from the entry point so they work on every page:
-  * notify_new_critical()    — a transient toast the first time an alert fires.
-  * render_critical_banner() — a persistent strip while a critical alert is live.
-"""
+"""Persistent, actionable notifications for active alerts."""
 from __future__ import annotations
-
-import html
 
 import streamlit as st
 
 from .simulator import ZONE_MAP
-from .theme import icon_svg
 
 
-def notify_new_critical(sim) -> None:
-    """Raise a toast for each critical alert we have not announced yet."""
-    seen: set[str] = st.session_state.setdefault("notified_alert_ids", set())
-    announced = 0
-    for a in sim.alerts:
-        if a.level != "critical" or a.cleared or a.alert_id in seen:
-            continue
-        seen.add(a.alert_id)
-        if announced >= 5:
-            continue
-        announced += 1
-        zone = ZONE_MAP.get(a.zone_id)
-        name = zone.name if zone else a.zone_id
-        st.toast(
-            f"Critical alert — {name} ({a.zone_id})",
-            icon=":material/local_fire_department:",
-        )
+def _open_dashboard(alert_id: str) -> None:
+    """Route from the notification card before the app reruns."""
+    st.session_state["page_navigation"] = "Dashboard"
+    st.session_state["dashboard_alert_id"] = alert_id
 
 
-def render_critical_banner(sim) -> None:
-    """A persistent, app-wide banner while any critical alert is un-cleared."""
-    active = [a for a in sim.alerts if a.level == "critical" and not a.cleared]
+def render_alert_notifications(sim) -> None:
+    """Show high-contrast notification cards with a working Dashboard action."""
+    active = [a for a in sim.alerts if not a.cleared]
     if not active:
         return
 
-    zones = []
     for a in active:
         zone = ZONE_MAP.get(a.zone_id)
-        zones.append(f"{zone.name if zone else a.zone_id} ({a.zone_id})")
-    unack = sum(1 for a in active if not a.acknowledged)
-
-    sub = " · ".join(zones)
-    ack_note = (
-        f"{unack} awaiting acknowledgement" if unack else "all acknowledged — reset pending"
-    )
-
-    st.markdown(
-        '<div class="critical-banner">'
-        f'<span class="cb-ico">{icon_svg("flame", 22, "var(--red)")}</span>'
-        '<div class="cb-body">'
-        '<p class="cb-title">CRITICAL FIRE ALARM ACTIVE</p>'
-        f'<p class="cb-sub">{html.escape(sub)} — {html.escape(ack_note)}</p>'
-        "</div></div>",
-        unsafe_allow_html=True,
-    )
+        zone_name = zone.name if zone else a.zone_id
+        level = a.level.upper()
+        title = f"{level} — {zone_name} ({a.zone_id})"
+        icon = (
+            ":material/local_fire_department:"
+            if a.level == "critical"
+            else ":material/warning_amber:"
+        )
+        with st.container(border=True):
+            if a.level in ("critical", "fault"):
+                st.error(title, icon=icon)
+            else:
+                st.warning(title, icon=icon)
+            st.caption(a.reason)
+            if a.acknowledged:
+                st.caption(f"Acknowledged by {a.acknowledged_by or 'operator'}.")
+            st.button(
+                "Review and respond on Dashboard",
+                key=f"open_alert_{a.alert_id}",
+                on_click=_open_dashboard,
+                args=(a.alert_id,),
+                icon=":material/open_in_new:",
+            )

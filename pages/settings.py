@@ -7,6 +7,7 @@ from core.session import get_simulator
 from core.simulator import ZONES
 from core.theme import page_header, section_header
 from core import auth
+from core.scenarios import render_scenario_button
 from core.detection import WARNING, CRITICAL_TEMP, CRITICAL_SMOKE, CRITICAL_SMOKE_PAIRED, CRITICAL_GAS_PAIRED, FLAME_CONFIDENCE, RATE_OF_RISE
 
 
@@ -103,22 +104,10 @@ def render_settings():
     )
     col_a, col_b = st.columns(2)
     with col_a:
-        if st.button("Science Lab Fire (slow smolder)", icon=":material/local_fire_department:",
-                     width="stretch", key="set_lab_fire"):
-            sim.trigger_science_lab_fire()
-        if st.button("Computer Lab Flash Fire", icon=":material/bolt:",
-                     width="stretch", key="set_flash"):
-            sim.trigger_flash_fire("Z04")
-        if st.button("Kitchen Cooking Spike", icon=":material/local_dining:",
-                     width="stretch", key="set_kitchen"):
-            sim.trigger_kitchen_spike()
+        render_scenario_button(sim, "lab_fire", "set_lab_fire", "Science Lab Fire (slow smolder)")
+        render_scenario_button(sim, "computer_flash", "set_flash")
+        render_scenario_button(sim, "kitchen", "set_kitchen")
     with col_b:
-        if st.button("Library Sensor Fault", icon=":material/warning_amber:",
-                     width="stretch", key="set_fault"):
-            sim.inject_sensor_fault("Z05")
-        if st.button("Electrical Room Smolder", icon=":material/local_fire_department:",
-                     width="stretch", key="set_elec"):
-            sim.inject_event("Z10", "slow_smolder", intensity=0.8, duration=360)
-        if st.button("Hall Flash Fire", icon=":material/bolt:",
-                     width="stretch", key="set_flash_hall"):
-            sim.trigger_flash_fire("Z09")
+        render_scenario_button(sim, "library_fault", "set_fault")
+        render_scenario_button(sim, "electrical_smolder", "set_elec")
+        render_scenario_button(sim, "hall_flash", "set_flash_hall")

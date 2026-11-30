@@ -13,6 +13,7 @@ from core import auth
 from core import audio
 from core import notifications
 from core import database as db
+from core.scenarios import render_scenario_button
 
 st.set_page_config(
     page_title="Greenwood Fire Safety",
@@ -66,7 +67,12 @@ def render_login():
                     log_action("login", details={"mode": "staff"})
                     st.rerun()
                 else:
-                    st.error("Invalid credentials.")
+                    backend_error = st.session_state.get("_auth_backend_error")
+                    if backend_error:
+                        st.error("Sign-in failed — the login service could not be reached.")
+                        st.caption(f"Details: {backend_error}")
+                    else:
+                        st.error("Invalid credentials.")
             if not db.is_available():
                 st.warning(
                     "Supabase is not configured, so staff sign-in is unavailable. "
@@ -122,24 +128,15 @@ def render_sidebar_controls():
     st.markdown('<p class="side-label">Quick Actions</p>', unsafe_allow_html=True)
     c1, c2 = st.columns(2)
     with c1:
-        if st.button("Lab Fire", icon=":material/local_fire_department:", width="stretch",
-                     key="act_lab_fire"):
-            sim.trigger_science_lab_fire()
-            log_action("trigger_scenario", zone_id="Z03", details={"scenario": "science_lab_fire"})
+        render_scenario_button(sim, "lab_fire", "act_lab_fire", "Lab Fire")
     with c2:
-        if st.button("Kitchen", icon=":material/local_dining:", width="stretch", key="act_kitchen"):
-            sim.trigger_kitchen_spike()
-            log_action("trigger_scenario", zone_id="Z08", details={"scenario": "kitchen_spike"})
+        render_scenario_button(sim, "kitchen", "act_kitchen", "Kitchen")
 
     c3, c4 = st.columns(2)
     with c3:
-        if st.button("Flash Fire", icon=":material/bolt:", width="stretch", key="act_flash"):
-            sim.trigger_flash_fire("Z04")
-            log_action("trigger_scenario", zone_id="Z04", details={"scenario": "flash_fire"})
+        render_scenario_button(sim, "computer_flash", "act_flash", "Flash Fire")
     with c4:
-        if st.button("Fault", icon=":material/warning_amber:", width="stretch", key="act_fault"):
-            sim.inject_sensor_fault("Z05")
-            log_action("trigger_scenario", zone_id="Z05", details={"scenario": "sensor_fault"})
+        render_scenario_button(sim, "library_fault", "act_fault", "Fault")
 
     if auth.can("force_clear"):
         if st.button("Force All Clear", icon=":material/check_circle:", width="stretch", key="act_clear"):
@@ -197,7 +194,12 @@ else:
     }
     with st.sidebar:
         render_sidebar_brand()
-        selection = st.radio("Navigate", list(pages.keys()), label_visibility="collapsed")
+        selection = st.radio(
+            "Navigate",
+            list(pages.keys()),
+            label_visibility="collapsed",
+            key="page_navigation",
+        )
         render_sidebar_controls()
         st.markdown(
             '<p class="side-foot">Greenwood Fire Safety · v2.0</p>',
@@ -205,12 +207,16 @@ else:
         )
 
     sim = get_simulator()
-    notifications.render_critical_banner(sim)
+    notification_slot = st.container()
     sync_alerts_to_db()
     pages[selection]()
 
-    # Lightweight notifications + audible siren run app-wide, on every page.
-    notifications.notify_new_critical(sim)
+    # Render after the page updates the simulator, but keep the notification at
+    # the top of the main area. The Dashboard already has its own alert controls.
+    if selection != "Dashboard":
+        with notification_slot:
+            notifications.render_alert_notifications(sim)
+
     has_critical = any(a.level == "critical" and not a.cleared for a in sim.alerts)
     if has_critical:
         audio.render_siren(
