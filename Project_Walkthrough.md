@@ -1,4 +1,4 @@
-# Greenwood Fire Safety — Client Walkthrough
+# Greenwood Fire Safety — Project Walkthrough
 
 **System:** Smart Fire Detection & Monitoring System
 **Real-world testbed:** Greenwood Secondary School (Main Academic Block)

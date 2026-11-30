@@ -1,10 +1,12 @@
-"""Audible siren — a real Web Audio API engine, rendered through a hidden iframe.
+"""Audible siren — a Web Audio API engine rendered with `st.html`.
 
-Why an iframe and not `<audio autoplay>`: browsers refuse to play audio until
-the user has interacted with the page, and Streamlit's constant re-runs kept
-recreating the element. Instead we run a tiny same-origin iframe (Streamlit
-embeds it with `allow-same-origin` + `allow-scripts`, so this works) that keeps
-a single `AudioContext` on `window.parent`, which survives every re-run.
+Why `st.html` and not an `<audio>` tag or an iframe: browsers refuse to play
+audio until the user has interacted with the page, and Streamlit's constant
+re-runs kept recreating the element. `st.html(..., unsafe_allow_javascript=True)`
+renders the script straight into the app document (no iframe), so a single
+`AudioContext` lives on the app window and survives every re-run. Streamlit
+re-executes the script whenever this HTML changes, so the siren starts and stops
+as the alert state changes.
 
 Behaviour:
   * Audio unlocks automatically on the first click/keypress anywhere in the app.
@@ -17,29 +19,37 @@ from __future__ import annotations
 import streamlit as st
 
 _TEMPLATE = """
+<span id="gm-siren-state" data-active="__ACTIVE__" data-enabled="__ENABLED__"
+      style="display:none"></span>
 <script>
 (function () {
-  var P = window.parent || window;
-  var S = P.__gmSiren;
+  var S = window.__gmSiren;
   if (!S) {
-    S = P.__gmSiren = { ctx: null, osc: null, gain: null, lfo: null, lfoGain: null,
-                        on: false, hooked: false, btn: null };
+    S = window.__gmSiren = { ctx: null, osc: null, gain: null, lfo: null, lfoGain: null,
+                             on: false, hooked: false, btn: null };
   }
 
-  var ACTIVE  = __ACTIVE__;   // a critical alert is live
-  var ENABLED = __ENABLED__;  // operator has not muted or silenced it
+  var el = document.getElementById("gm-siren-state");
+  var ACTIVE  = !!(el && el.dataset.active === "true");   // a critical alert is live
+  var ENABLED = !!(el && el.dataset.enabled === "true");  // operator has not muted/silenced
 
   function getCtx() {
-    if (S.ctx) return S.ctx;
-    try { S.ctx = new (P.AudioContext || P.webkitAudioContext)(); } catch (e) { S.ctx = null; }
+    if (S.ctx && S.ctx.state !== "closed") return S.ctx;
+    try { S.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { S.ctx = null; }
     return S.ctx;
   }
   function isRunning() { return !!(S.ctx && S.ctx.state === "running"); }
 
   function start() {
     var c = getCtx();
-    if (!c || S.on) return;
-    if (c.state !== "running") { c.resume().catch(function () {}); return; }
+    if (!c) return;
+    if (S.on && isRunning()) return;
+    if (S.on) stop();
+    if (c.state !== "running") {
+      c.resume().then(function () { if (ACTIVE && ENABLED) start(); })
+        .catch(function () { paint(); });
+      return;
+    }
     S.osc = c.createOscillator(); S.osc.type = "sawtooth"; S.osc.frequency.value = 700;
     S.gain = c.createGain(); S.gain.gain.value = 0.0001;
     S.lfo = c.createOscillator(); S.lfo.type = "square"; S.lfo.frequency.value = 1.1;
@@ -72,8 +82,8 @@ _TEMPLATE = """
   if (!S.hooked) {
     S.hooked = true;
     try {
-      P.document.addEventListener("pointerdown", unlock, true);
-      P.document.addEventListener("keydown", unlock, true);
+      document.addEventListener("pointerdown", unlock, true);
+      document.addEventListener("keydown", unlock, true);
     } catch (e) {}
   }
 
@@ -82,8 +92,8 @@ _TEMPLATE = """
     S.btn = null;
   }
   function showBtn() {
-    if (S.btn || !P.document || !P.document.body) return;
-    var b = P.document.createElement("button");
+    if (S.btn || !document.body) return;
+    var b = document.createElement("button");
     b.type = "button";
     b.textContent = "Enable alert sound";
     b.setAttribute("style",
@@ -92,7 +102,7 @@ _TEMPLATE = """
       "font:600 13px/1 system-ui,-apple-system,sans-serif;cursor:pointer;" +
       "box-shadow:0 6px 18px rgba(0,0,0,0.5);");
     b.addEventListener("click", unlock);
-    P.document.body.appendChild(b);
+    document.body.appendChild(b);
     S.btn = b;
   }
   function paint() {
@@ -108,12 +118,15 @@ _TEMPLATE = """
 
 
 def render_siren(active: bool, enabled: bool) -> None:
-    """Mount (or update) the siren engine. `active` = a critical alert is live;
-    `enabled` = the operator has not muted/silenced it."""
+    """Mount (or update) the siren engine.
+
+    ``active`` = a critical alert is live; ``enabled`` = the operator has not
+    muted/silenced it. Streamlit re-runs this script whenever the HTML changes,
+    so the siren starts and stops as the alert state changes.
+    """
     html = (
         _TEMPLATE
         .replace("__ACTIVE__", "true" if active else "false")
         .replace("__ENABLED__", "true" if enabled else "false")
     )
-    # height=1 keeps it visually hidden (st.iframe rejects 0).
-    st.iframe(html, height=1)
+    st.html(html, unsafe_allow_javascript=True)

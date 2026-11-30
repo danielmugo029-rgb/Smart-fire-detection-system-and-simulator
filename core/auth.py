@@ -10,7 +10,7 @@ controls stay with staff roles):
 
     viewer  (Demo) : view, acknowledge/silence/reset, trigger demo scenarios
     operator       : + simulation controls (speed, pause, weather)
-    admin          : + force all clear
+    admin          : + force all clear, live camera feed
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ CAPABILITY_MIN_ROLE: dict[str, str] = {
     "handle_alerts": "viewer",      # acknowledge / silence / reset
     "trigger_scenarios": "viewer",  # sidebar + settings demo scenarios
     "sim_controls": "operator",     # speed, pause, weather
+    "live_feed": "admin",           # simulated CCTV camera wall
     "force_clear": "admin",         # system-wide reset
 }
 
@@ -32,6 +33,7 @@ ROLE_LABELS: dict[str, str] = {"viewer": "Viewer", "operator": "Operator", "admi
 # Human-readable description of what a role is missing, for tooltips.
 _REQUIREMENT_HINT: dict[str, str] = {
     "sim_controls": "Requires Operator access",
+    "live_feed": "Requires Admin access",
     "force_clear": "Requires Admin access",
 }
 

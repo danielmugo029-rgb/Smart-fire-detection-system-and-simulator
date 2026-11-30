@@ -46,6 +46,7 @@ def render_login():
                 st.session_state.auth_mode = "demo"
                 st.session_state.username = "demo_user"
                 st.session_state.role = "viewer"
+                st.session_state.pop("page_navigation", None)
                 st.rerun()
         with col2:
             if st.button("Staff Login", icon=":material/badge:", width="stretch", key="btn_staff"):
@@ -64,6 +65,7 @@ def render_login():
                     st.session_state.auth_mode = "staff"
                     st.session_state.username = result["username"]
                     st.session_state.role = result.get("role", "operator")
+                    st.session_state.pop("page_navigation", None)
                     log_action("login", details={"mode": "staff"})
                     st.rerun()
                 else:
@@ -89,6 +91,7 @@ def render_login():
 # ── Page modules ────────────────────────────────────────────────────────────
 from pages.dashboard import render_dashboard
 from pages.live_sensors import render_live_sensors
+from pages.live_feed import render_live_feed
 from pages.alerts_history import render_alerts_history
 from pages.analytics import render_analytics
 from pages.settings import render_settings
@@ -176,17 +179,24 @@ def render_sidebar_controls():
             st.session_state.auth_mode = None
             st.session_state.username = None
             st.session_state.pop("_show_login", None)
+            st.session_state.pop("page_navigation", None)
             st.rerun()
 
 
 # ── Main ───────────────────────────────────────────────────────────────────
 if not st.session_state.authenticated:
     render_login()
+    # Ensure a siren left running at logout is silenced on the login screen.
+    audio.render_siren(False, False)
 else:
     st_autorefresh(interval=2000, key="app_autorefresh")
     pages = {
         "Dashboard": render_dashboard,
         "Live Sensors": render_live_sensors,
+    }
+    if auth.can("live_feed"):
+        pages["Live Feed"] = render_live_feed
+    pages |= {
         "Alerts & History": render_alerts_history,
         "Analytics": render_analytics,
         "Settings": render_settings,
@@ -217,7 +227,16 @@ else:
         with notification_slot:
             notifications.render_alert_notifications(sim)
 
-    has_critical = any(a.level == "critical" and not a.cleared for a in sim.alerts)
+    active_critical_ids = {
+        a.alert_id for a in sim.alerts if a.level == "critical" and not a.cleared
+    }
+    previous_critical_ids = st.session_state.get("active_critical_alert_ids", set())
+    if active_critical_ids - previous_critical_ids:
+        # A previous silence applies to the existing alarm; a new fire must sound.
+        st.session_state.alarm_silenced = False
+    st.session_state["active_critical_alert_ids"] = active_critical_ids
+
+    has_critical = bool(active_critical_ids)
     if has_critical:
         audio.render_siren(
             True, not st.session_state.alarm_muted and not st.session_state.alarm_silenced
