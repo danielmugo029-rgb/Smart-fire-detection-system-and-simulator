@@ -9,6 +9,9 @@ from streamlit_autorefresh import st_autorefresh
 
 from core.session import init_session, get_simulator, sync_alerts_to_db, log_action
 from core.theme import THEME_CSS, icon_svg
+from core import auth
+from core import audio
+from core import notifications
 from core import database as db
 
 st.set_page_config(
@@ -72,7 +75,7 @@ def render_login():
                 )
 
     st.markdown(
-        '<p class="login-foot">Greenwood Secondary School · Fire Safety Monitoring v1.0</p>',
+        '<p class="login-foot">Greenwood Secondary School · Fire Safety Monitoring v2.0</p>',
         unsafe_allow_html=True,
     )
 
@@ -87,11 +90,14 @@ from pages.about import render_about
 
 
 def render_sidebar_brand():
+    role = auth.current_role()
     st.markdown(
         '<div class="side-brand">'
         f'{icon_svg("flame", 18, "var(--amber)")}'
         "<span>Greenwood Fire Safety</span></div>"
-        f'<p class="side-user mono">{st.session_state.username} · {st.session_state.auth_mode}</p>',
+        '<p class="side-user mono" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+        f'{st.session_state.username} · {st.session_state.auth_mode}'
+        f'<span class="role-badge {role}">{auth.role_label(role)}</span></p>',
         unsafe_allow_html=True,
     )
 
@@ -135,14 +141,23 @@ def render_sidebar_controls():
             sim.inject_sensor_fault("Z05")
             log_action("trigger_scenario", zone_id="Z05", details={"scenario": "sensor_fault"})
 
-    if st.button("Force All Clear", icon=":material/check_circle:", width="stretch", key="act_clear"):
-        sim.force_all_clear()
-        st.session_state.alarm_silenced = False
-        log_action("force_clear")
+    if auth.can("force_clear"):
+        if st.button("Force All Clear", icon=":material/check_circle:", width="stretch", key="act_clear"):
+            sim.force_all_clear()
+            st.session_state.alarm_silenced = False
+            log_action("force_clear")
+    else:
+        st.button("Force All Clear", icon=":material/check_circle:", width="stretch",
+                  key="act_clear", disabled=True, help=auth.hint("force_clear"))
 
     st.markdown('<p class="side-label">Simulation</p>', unsafe_allow_html=True)
-    speed = st.select_slider("Speed", options=[1, 2, 5, 10], value=int(sim.speed))
-    sim.set_speed(float(speed))
+    can_sim = auth.can("sim_controls")
+    if can_sim:
+        speed = st.select_slider("Speed", options=[1, 2, 5, 10], value=int(sim.speed))
+        sim.set_speed(float(speed))
+    else:
+        st.select_slider("Speed", options=[1, 2, 5, 10], value=int(sim.speed),
+                         disabled=True, help=auth.hint("sim_controls"))
 
     c5, c6 = st.columns(2)
     with c5:
@@ -152,6 +167,8 @@ def render_sidebar_controls():
             icon=":material/play_arrow:" if paused else ":material/pause:",
             width="stretch",
             key="act_pause",
+            disabled=not can_sim,
+            help=auth.hint("sim_controls"),
         ):
             sim.resume() if paused else sim.pause()
             st.rerun()
@@ -183,8 +200,23 @@ else:
         selection = st.radio("Navigate", list(pages.keys()), label_visibility="collapsed")
         render_sidebar_controls()
         st.markdown(
-            '<p class="side-foot">Greenwood Fire Safety · v1.0</p>',
+            '<p class="side-foot">Greenwood Fire Safety · v2.0</p>',
             unsafe_allow_html=True,
         )
+
+    sim = get_simulator()
+    notifications.render_critical_banner(sim)
     sync_alerts_to_db()
     pages[selection]()
+
+    # Lightweight notifications + audible siren run app-wide, on every page.
+    notifications.notify_new_critical(sim)
+    has_critical = any(a.level == "critical" and not a.cleared for a in sim.alerts)
+    if has_critical:
+        audio.render_siren(
+            True, not st.session_state.alarm_muted and not st.session_state.alarm_silenced
+        )
+    else:
+        # Re-arm the siren so the next critical alarm sounds again.
+        st.session_state.alarm_silenced = False
+        audio.render_siren(False, False)

@@ -30,7 +30,8 @@ def render_about():
         ("Real-time Simulation", "Physically plausible sensor data with cross-correlation, weather influence, and time-of-day patterns."),
         ("Rule-based Detection", "Deterministic thresholds with full reasoning trace — auditable and defensible, no black-box AI."),
         ("Live Floor Plan", "Interactive SVG zone map with real-time color overlay showing zone status at a glance."),
-        ("Audible Alarms", "Critical alerts trigger browser-based audio alarms with acknowledge/silence workflow."),
+        ("Audible Alarms", "Critical alerts trigger a browser Web Audio siren that unlocks on first interaction, with acknowledge/silence workflow."),
+        ("Role-based Access", "Viewer, Operator and Admin tiers — the demo account can showcase alerts and scenarios, while system controls stay with staff."),
         ("Alert History & Audit Trail", "Every alert is logged with timestamps, reasoning, and acknowledgement records."),
         ("Analytics & Reporting", "Cross-zone comparisons, historical trends, and CSV/JSON export for incident reports."),
         ("Demo Scenario Engine", "Scripted fire, cooking, and fault scenarios for presentations and training."),
@@ -66,7 +67,7 @@ def render_about():
         <strong>Live Data:</strong> In-process simulator (ephemeral)<br/>
         <strong>Persistent Data:</strong> Supabase (alerts, audit log, staff)<br/>
         <strong>Detection:</strong> Rule-based engine with transparent reasoning trace<br/>
-        <strong>Audio:</strong> HTML5 Web Audio API<br/>
+        <strong>Audio:</strong> Web Audio API oscillator siren (unlocks on first interaction)<br/>
         <strong>Hosting:</strong> Streamlit Community Cloud + Supabase free tier<br/>
         <strong>School:</strong> Greenwood Secondary School — Main Academic Block
         </div>""",
@@ -75,7 +76,7 @@ def render_about():
 
     st.markdown(
         '<p style="text-align:center;color:var(--text-mute);font-size:0.78rem;margin-top:var(--s6);">'
-        "Greenwood Fire Safety Monitoring System v1.0 · University Project · 2026"
+        "Greenwood Fire Safety Monitoring System v2.0 · University Project · 2026"
         "</p>",
         unsafe_allow_html=True,
     )

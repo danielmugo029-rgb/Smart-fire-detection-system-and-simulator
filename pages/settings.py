@@ -6,6 +6,7 @@ import streamlit as st
 from core.session import get_simulator
 from core.simulator import ZONES
 from core.theme import page_header, section_header
+from core import auth
 from core.detection import WARNING, CRITICAL_TEMP, CRITICAL_SMOKE, CRITICAL_SMOKE_PAIRED, CRITICAL_GAS_PAIRED, FLAME_CONFIDENCE, RATE_OF_RISE
 
 
@@ -24,26 +25,37 @@ def render_settings():
     st.markdown(section_header("Simulation Control", "gauge"), unsafe_allow_html=True)
     col1, col2, col3 = st.columns(3)
     with col1:
-        speed = st.select_slider("Speed multiplier", [1, 2, 5, 10], value=int(sim.speed))
-        sim.set_speed(float(speed))
+        if auth.can("sim_controls"):
+            speed = st.select_slider("Speed multiplier", [1, 2, 5, 10], value=int(sim.speed))
+            sim.set_speed(float(speed))
+        else:
+            st.select_slider("Speed multiplier", [1, 2, 5, 10], value=int(sim.speed),
+                             disabled=True, help=auth.hint("sim_controls"))
     with col2:
         if st.button(
             "Resume" if sim.paused else "Pause",
             icon=":material/play_arrow:" if sim.paused else ":material/pause:",
             width="stretch",
             key="set_pause",
+            disabled=not auth.can("sim_controls"),
+            help=auth.hint("sim_controls"),
         ):
             sim.resume() if sim.paused else sim.pause()
             st.rerun()
     with col3:
-        if st.button("Reset All", icon=":material/refresh:", width="stretch", key="set_reset"):
+        if st.button("Reset All", icon=":material/refresh:", width="stretch", key="set_reset",
+                     disabled=not auth.can("force_clear"), help=auth.hint("force_clear")):
             sim.force_all_clear()
             st.rerun()
 
     # ── Weather influence ───────────────────────────────────────────────────
     st.markdown(section_header("Outdoor Weather Influence", "thermometer"), unsafe_allow_html=True)
-    outdoor = st.slider("Outdoor temperature (°C)", -10, 45, int(sim.outdoor_temp))
-    sim.set_weather(float(outdoor))
+    if auth.can("sim_controls"):
+        outdoor = st.slider("Outdoor temperature (°C)", -10, 45, int(sim.outdoor_temp))
+        sim.set_weather(float(outdoor))
+    else:
+        st.slider("Outdoor temperature (°C)", -10, 45, int(sim.outdoor_temp),
+                  disabled=True, help=auth.hint("sim_controls"))
     st.markdown(
         '<p class="dim" style="font-size:0.82rem;margin-top:-6px;">Indoor zones slowly drift 10–20% toward outdoor temperature, '
         "simulating real-world thermal influence.</p>",

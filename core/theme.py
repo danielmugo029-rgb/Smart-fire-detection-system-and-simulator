@@ -279,6 +279,33 @@ section[data-testid="stSidebar"] [role="radiogroup"] label:hover { background: v
 .alert-banner .alert-meta { font-size: 0.72rem; color: var(--text-mute); margin: var(--s2) 0 0; }
 @keyframes slideIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 
+/* ── global critical banner (shown on every page while a fire alarm is live) ── */
+.critical-banner {
+  display: flex; align-items: center; gap: var(--s3);
+  background: linear-gradient(90deg, rgba(248,81,73,0.20), rgba(248,81,73,0.05));
+  border: 1px solid var(--red); border-radius: var(--r-md);
+  padding: var(--s3) var(--s4); margin-bottom: var(--s4);
+  animation: slideIn 0.3s ease;
+}
+.critical-banner .cb-ico { display: inline-flex; flex: 0 0 auto; }
+.critical-banner .cb-body { min-width: 0; }
+.critical-banner .cb-title {
+  margin: 0; font-weight: 800; font-size: 0.9rem; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--red);
+}
+.critical-banner .cb-sub { margin: 2px 0 0; font-size: 0.78rem; color: var(--text-dim); }
+
+/* ── role badge ──────────────────────────────────────────────────────────── */
+.role-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px; border-radius: var(--r-pill);
+  font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  border: 1px solid var(--border);
+}
+.role-badge.viewer   { color: var(--text-dim); background: var(--bg-elev2); }
+.role-badge.operator { color: var(--blue); background: var(--blue-bg); border-color: var(--blue); }
+.role-badge.admin    { color: var(--amber); background: var(--amber-bg); border-color: var(--amber); }
+
 /* ── zone cards ──────────────────────────────────────────────────────────── */
 .zone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
 .zone-card {

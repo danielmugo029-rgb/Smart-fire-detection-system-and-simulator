@@ -126,22 +126,6 @@ def render_dashboard():
                     log_action("reset_alert", alert_id=target.alert_id)
                     st.rerun()
 
-    # ── Audible alarm ───────────────────────────────────────────────────────
-    # Sounds for critical alerts unless the operator muted it from the sidebar
-    # or silenced it from the alarm controls above.
-    has_critical = any(a.level == "critical" for a in active)
-    if has_critical and not st.session_state.alarm_muted and not st.session_state.alarm_silenced:
-        # Generate a beep via Web Audio API (no external file needed)
-        st.markdown(
-            """<audio autoplay loop>
-            <source src="data:audio/wav;base64,UklGRnoBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoBAACAgIB/f4B/f4CAgICAgIB/f3+AgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgIB/f4CAgICAgICAf3+AgICAgICA=" type="audio/wav"/>
-            </audio>""",
-            unsafe_allow_html=True,
-        )
-    elif not has_critical:
-        # Re-arm the siren so the next critical alarm sounds again.
-        st.session_state.alarm_silenced = False
-
     # ── KPI cards ───────────────────────────────────────────────────────────
     total = len(zones)
     n_normal = sum(1 for z in zones.values() if z["status"] == "normal")

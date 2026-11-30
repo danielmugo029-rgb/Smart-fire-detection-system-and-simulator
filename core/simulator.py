@@ -402,7 +402,7 @@ class DataSimulator:
         else:
             sys_status = "ALL CLEAR"
         return {
-            "timestamp": self.now().isoformat(),
+            "timestamp": self.now().strftime("%Y-%m-%d %H:%M:%S"),
             "zones": zones,
             "active_alerts": active,
             "system_status": sys_status,
