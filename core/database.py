@@ -120,7 +120,16 @@ def fetch_alert_recipients() -> list[str]:
     except Exception as exc:
         print(f"[db] get_alert_recipients failed: {type(exc).__name__}: {exc}", flush=True)
         return []
-    return [r["phone"] for r in (resp.data or []) if r.get("phone")]
+    # Normalize to E.164: keep the leading +, strip spaces and other separators.
+    out = []
+    for r in (resp.data or []):
+        raw = r.get("phone")
+        if not raw:
+            continue
+        digits = "".join(ch for ch in str(raw) if ch.isdigit())
+        if digits:
+            out.append("+" + digits)
+    return out
 
 
 # ── SMS anti-spam log ─────────────────────────────────────────────────────────
