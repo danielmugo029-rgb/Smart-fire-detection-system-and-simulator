@@ -189,7 +189,6 @@ if not st.session_state.authenticated:
     # Ensure a siren left running at logout is silenced on the login screen.
     audio.render_siren(False, False)
 else:
-    st_autorefresh(interval=2000, key="app_autorefresh")
     pages = {
         "Dashboard": render_dashboard,
         "Live Sensors": render_live_sensors,
@@ -215,6 +214,12 @@ else:
             '<p class="side-foot">Greenwood Fire Safety · v2.0</p>',
             unsafe_allow_html=True,
         )
+
+    # Autorefresh only on pages that need real-time updates. Settings is excluded
+    # because its button actions (SMS/Telegram test sends) can take >2s and would be
+    # interrupted by the refresh, silently dropping the request.
+    if selection in ("Dashboard", "Live Sensors"):
+        st_autorefresh(interval=2000, key="app_autorefresh")
 
     sim = get_simulator()
     notification_slot = st.container()
