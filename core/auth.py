@@ -25,7 +25,6 @@ CAPABILITY_MIN_ROLE: dict[str, str] = {
     "trigger_scenarios": "viewer",  # sidebar + settings demo scenarios
     "sim_controls": "operator",     # speed, pause, weather
     "live_feed": "admin",           # simulated CCTV camera wall
-    "sms_alerts": "admin",          # SMS recipient config, test send, quota
     "force_clear": "admin",         # system-wide reset
 }
 
@@ -35,7 +34,6 @@ ROLE_LABELS: dict[str, str] = {"viewer": "Viewer", "operator": "Operator", "admi
 _REQUIREMENT_HINT: dict[str, str] = {
     "sim_controls": "Requires Operator access",
     "live_feed": "Requires Admin access",
-    "sms_alerts": "Requires Admin access",
     "force_clear": "Requires Admin access",
 }
 

@@ -9,7 +9,6 @@ live database.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
 from typing import Optional
 
 import streamlit as st
@@ -104,117 +103,6 @@ def verify_staff_login(username: str, password: str) -> Optional[dict]:
         "display_name": rows[0].get("display_name") or rows[0]["username"],
         "role": rows[0].get("role", "operator"),
     }
-
-
-def fetch_alert_recipients() -> list[str]:
-    """Phone numbers of active **admin** staff for critical-alert SMS.
-
-    Goes through the SECURITY DEFINER ``get_alert_recipients()`` function,
-    since the staff table denies direct reads to the API roles.
-    """
-    client = get_client()
-    if not client:
-        return []
-    try:
-        resp = client.rpc("get_alert_recipients", {}).execute()
-    except Exception as exc:
-        print(f"[db] get_alert_recipients failed: {type(exc).__name__}: {exc}", flush=True)
-        return []
-    # Normalize to E.164: keep the leading +, strip spaces and other separators.
-    out = []
-    for r in (resp.data or []):
-        raw = r.get("phone")
-        if not raw:
-            continue
-        digits = "".join(ch for ch in str(raw) if ch.isdigit())
-        if digits:
-            out.append("+" + digits)
-    return out
-
-
-# ── SMS anti-spam log ─────────────────────────────────────────────────────────
-
-def _parse_ts(value: str) -> Optional[datetime]:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def sms_log_insert(alert_id: Optional[str], recipient: str, kind: str,
-                   status: str, detail: Optional[str] = None) -> bool:
-    """Record one SMS attempt. Returns True on success."""
-    client = get_client()
-    if not client:
-        return False
-    try:
-        client.table("sms_log").insert({
-            "alert_id": alert_id,
-            "recipient": recipient,
-            "kind": kind,
-            "status": status,
-            "detail": detail,
-        }).execute()
-        return True
-    except Exception:
-        return False
-
-
-def sms_alert_handled(alert_id: str, recipient: str) -> bool:
-    """True if this alert already produced a row for this recipient."""
-    client = get_client()
-    if not client or not alert_id:
-        return False
-    try:
-        resp = (client.table("sms_log").select("id")
-                .eq("alert_id", alert_id).eq("recipient", recipient)
-                .limit(1).execute())
-        return bool(resp.data)
-    except Exception:
-        return False
-
-
-def sms_quota_state(recipient: str) -> dict:
-    """Sent count in the current window plus the last send time.
-
-    The window starts at the later of: the start of the UTC day, or the most
-    recent manual reset for this recipient.
-    """
-    empty = {"sent": 0, "last_sent": None}
-    client = get_client()
-    if not client:
-        return empty
-    try:
-        resets = (client.table("sms_log").select("created_at")
-                  .eq("recipient", recipient).eq("status", "reset")
-                  .order("created_at", desc=True).limit(1).execute())
-        last_reset = _parse_ts(resets.data[0]["created_at"]) if resets.data else None
-
-        day_start = datetime.now(timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0)
-        window_start = max(day_start, last_reset) if last_reset else day_start
-
-        sent = (client.table("sms_log").select("created_at")
-                .eq("recipient", recipient).eq("status", "sent")
-                .gte("created_at", window_start.isoformat()).execute())
-
-        last = (client.table("sms_log").select("created_at")
-                .eq("recipient", recipient).eq("status", "sent")
-                .order("created_at", desc=True).limit(1).execute())
-
-        return {
-            "sent": len(sent.data or []),
-            "last_sent": _parse_ts(last.data[0]["created_at"]) if last.data else None,
-        }
-    except Exception:
-        return empty
-
-
-def sms_reset_quota(recipient: str) -> bool:
-    """Start a fresh quota window for this recipient (admin action)."""
-    return sms_log_insert(None, recipient, "reset", "reset", "manual quota reset")
 
 
 # ── Alert persistence ─────────────────────────────────────────────────────────
